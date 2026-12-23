@@ -49,7 +49,7 @@ The panel and launcher use a shared lock to allow one passthrough VM at a time. 
 
 **Host** shows how much memory each VM holds on your computer. **Virtual machines** shows how much memory the guest OS is using internally. A guest can have plenty of free RAM while the host has very little left.
 
-The host view also shows CPU threads, temperatures, integrated graphics, storage, swap, network and battery. Guest readings depend on the available libvirt counters, SSH access and GPU drivers.
+The host view also shows CPU threads, temperatures, integrated graphics, storage, swap, network and battery. The primary VM reports guest readings through QEMU Guest Agent, with SSH as a fallback. GPU readings require a working NVIDIA driver.
 
 ## Repository guide
 

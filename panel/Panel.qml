@@ -406,7 +406,7 @@ Window {
                         }
                     }
                     Label {x:15;y:43;color:root.dim;visible:!root.live;font.pixelSize:13
-                        text:!root.running?"No live readings":root.vm.ssh?"Waiting for GPU telemetry…":"No GPU monitor configured"}
+                        text:!root.running?"No live readings":root.vm.ssh?(root.vm.reason||"Reading GPU usage…"):"No GPU monitor configured"}
                     Item {
                         visible:root.live;anchors.fill:parent
                         Label {x:14;y:42;text:root.fixed(root.vm.load,0)+"%";font.pixelSize:29;font.weight:Font.DemiBold}

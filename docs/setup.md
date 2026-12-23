@@ -52,7 +52,8 @@ The installer replaces `@FIELD@` tokens with local values. Use the **installed**
 
 - Put the executable Moonlight AppImage at `~/.local/share/<launcher>/Moonlight.AppImage`.
 - Configure your SSH alias to use the selected loopback address, port, guest user and dedicated identity. Verify the server fingerprint through the VM console.
-- Unlock your passphrase-protected key with `ssh-add` so background checks can connect.
+- The primary VM reports hardware usage through QEMU Guest Agent. The panel runs a fixed read-only probe as the configured guest user. It falls back to SSH if the agent is unavailable.
+- Unlock your passphrase-protected key with `ssh-add` for display sync, automatic verification and SSH telemetry. Keep the matching `.pub` file beside the private key. Background SSH checks pause when the key is locked to avoid repeated login attempts.
 - Additional guest labels and SSH aliases belong in `~/.local/share/vm-panel/profiles.json`, keyed by domain UUID.
 - The two skills install under `~/.config/opencode/skills`. Avoid registering the repository as a second skill source.
 

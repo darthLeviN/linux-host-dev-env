@@ -1,4 +1,5 @@
 """Domain discovery and control. Launches share one advisory lock with @LAUNCHER@."""
+import base64
 import fcntl
 import json
 import os
@@ -90,6 +91,8 @@ def action(cmd, uid):
         raise RuntimeError('Unknown action')
 
 PROBE = r"""LC_ALL=C; export LC_ALL
+export XDG_RUNTIME_DIR=/run/user/$(id -u)
+export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
 awk '/^MemTotal:/{total=$2} /^MemAvailable:/{print "mem",total,$2}' /proc/meminfo
 df -B1 --output=size,used / | awk 'NR==2{print "disk",$1,$2}'
 awk '{print "up",int($1)}' /proc/uptime
@@ -99,13 +102,62 @@ if test -c /dev/nvidia0; then
 fi
 """
 
-def enrich(row, alias):
+def ssh_ready(alias):
+    """Check the agent locally without sending a login attempt to the VM."""
     try:
-        text=sp.check_output(['ssh','-T','-oBatchMode=yes','-oConnectTimeout=2',
-            '-oStrictHostKeyChecking=yes','-oClearAllForwardings=yes','--',alias,PROBE],
-            timeout=4,stderr=sp.DEVNULL,text=True)
-    except (OSError,sp.SubprocessError):
+        config=sp.check_output(['ssh','-G','--',alias],stderr=sp.DEVNULL,text=True,timeout=2)
+        keys=sp.check_output(['ssh-add','-L'],stderr=sp.DEVNULL,text=True,timeout=2)
+        loaded={line.split()[1] for line in keys.splitlines() if len(line.split())>=2}
+        if 'identitiesonly yes' not in config.splitlines():
+            return bool(loaded)
+        for line in config.splitlines():
+            if line.startswith('identityfile '):
+                pub=Path(line.split(' ',1)[1]+'.pub').expanduser()
+                if pub.is_file() and pub.read_text().split()[1] in loaded:
+                    return True
+    except (OSError,sp.SubprocessError,IndexError,ValueError):
+        pass
+    return False
+
+def agent_probe():
+    """Use the fixed telemetry command as the configured non-root desktop user."""
+    import libvirt_qemu
+    connection=lv.open(URI)
+    domain=connection.lookupByUUIDString(KUBUNTU)
+    def call(command, **arguments):
+        payload=json.dumps(dict(execute=command,arguments=arguments))
+        return json.loads(libvirt_qemu.qemuAgentCommand(domain,payload,1,0))['return']
+    proc=call('guest-exec',**{'path':'/usr/sbin/runuser',
+        'arg':['-u','@GUEST_USER@','--','/bin/sh','-c',PROBE],'capture-output':True})
+    deadline=time.monotonic()+3
+    while time.monotonic()<deadline:
+        time.sleep(.08)
+        result=call('guest-exec-status',pid=proc['pid'])
+        if result.get('exited'):
+            return base64.b64decode(result.get('out-data','')).decode(errors='replace')
+    return ''
+
+def enrich(row, alias):
+    text=''
+    if row['uid']==KUBUNTU:
+        try:
+            text=agent_probe()
+        except (ImportError,lv.libvirtError,ValueError,KeyError):
+            pass
+    if text:
+        row['source']='guest agent'
+    elif not ssh_ready(alias):
+        row['reason']='Unlock your SSH key for guest readings.'
         return
+    else:
+        try:
+            text=sp.check_output(['ssh','-T','-oBatchMode=yes','-oConnectTimeout=2',
+                '-oStrictHostKeyChecking=yes','-oClearAllForwardings=yes','--',alias,PROBE],
+                timeout=3,stderr=sp.DEVNULL,text=True)
+            row['source']='SSH'
+        except (OSError,sp.SubprocessError):
+            row['reason']='Guest agent and SSH unavailable.'
+            return
     row['online']=True
     for line in text.splitlines():
         try:
@@ -128,6 +180,8 @@ def enrich(row, alias):
                         row[key]=float(value)
         except ValueError:
             continue
+    if 'load' not in row:
+        row['reason']='No NVIDIA readings from the guest.'
 
 def snapshot(selected, expanded):
     c=lv.openReadOnly(URI)
@@ -170,7 +224,9 @@ def snapshot(selected, expanded):
 
 if __name__=='__main__':
     try:
-        if sys.argv[1]=='stats':
+        if sys.argv[1]=='ssh-ready':
+            sys.exit(0 if ssh_ready(sys.argv[2]) else 1)
+        elif sys.argv[1]=='stats':
             print(json.dumps(snapshot(sys.argv[2],sys.argv[3]=='1')))
         else:
             action(sys.argv[1],sys.argv[2])

@@ -1,6 +1,7 @@
 [Service]
 Type=oneshot
 TimeoutStartSec=30
+ExecCondition=/usr/bin/python3 %h/.local/share/vm-panel/control.py ssh-ready @SSH_ALIAS@
 ExecStart=%h/.local/bin/@LAUNCHER@ sync
 ExecStartPost=/bin/sh -c 'if [ "$(virsh -c qemu:///system domstate @DOMAIN@)" = running ]; then exec /usr/bin/python3 %h/.local/share/@LAUNCHER@/verify --once; fi'
 Environment=LC_ALL=C.UTF-8
