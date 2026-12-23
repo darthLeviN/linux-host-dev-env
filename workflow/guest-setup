@@ -17,6 +17,13 @@ EOF
 chown "$user:$group" .config/sunshine/sunshine.conf
 echo uinput >/etc/modules-load.d/sunshine.conf
 install -m755 gpu-defaults /usr/local/sbin/
+install -m755 kwin-gpu /usr/local/bin/
+install -d /etc/systemd/user/plasma-kwin_wayland.service.d
+cat >/etc/systemd/user/plasma-kwin_wayland.service.d/90-rtx.conf <<'EOF'
+[Service]
+ExecStart=
+ExecStart=/usr/local/bin/kwin-gpu
+EOF
 for unit in plasma-plasmashell app-dev.lizardbyte.app.Sunshine; do
     dir=.config/systemd/user/$unit.service.d
     install -d -o "$user" -g "$group" "$dir"

@@ -1,0 +1,20 @@
+#!/bin/sh
+# Prefer NVIDIA for composition and retain the Virtio output for the console.
+# Match guest drivers at each login. Host PCI addresses need not match the guest.
+gpu=
+monitor=
+for card in /sys/class/drm/card[0-9]*; do
+    [ -e "$card/device/driver" ] || continue
+    case "${card##*/}" in *-*) continue ;; esac
+    driver=$(basename "$(readlink -f "$card/device/driver")")
+    case "$driver" in
+        nvidia) gpu=/dev/dri/${card##*/} ;;
+        virtio_gpu|virtio-pci) monitor=/dev/dri/${card##*/} ;;
+    esac
+done
+unset __GLX_VENDOR_LIBRARY_NAME __NV_PRIME_RENDER_OFFLOAD __VK_LAYER_NV_optimus QT_QUICK_BACKEND
+if [ -c "$gpu" ] && [ -c "$monitor" ] && [ -c /dev/nvidia0 ] && [ -d /sys/module/nvidia_drm ]; then
+    export KWIN_DRM_DEVICES="$gpu:$monitor"
+fi
+if [ "${1:-}" = --check ]; then echo "${KWIN_DRM_DEVICES:-automatic}"; exit; fi
+exec /usr/bin/kwin_wayland_wrapper --xwayland

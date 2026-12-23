@@ -9,7 +9,7 @@ def output(*args):
 
 ssh=['ssh','-oBatchMode=yes','-oConnectTimeout=4','@SSH_ALIAS@']
 boot=output(*ssh,'cat /proc/sys/kernel/random/boot_id')
-if '--once' in sys.argv and report.exists() and json.loads(report.read_text())['boot']==boot:
+if '--once' in sys.argv and report.exists() and json.loads(report.read_text())['boot']==boot and 'desktop' in json.loads(report.read_text()):
     sys.exit(0)
 remote=r'''
 set -e
@@ -22,6 +22,8 @@ printf 'gpu='
 timeout 12 nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | grep -m1 NVIDIA || echo unavailable
 printf 'gl='
 session glxinfo -B 2>/dev/null | sed -n 's/^OpenGL renderer string: //p' | head -1
+printf 'desktop='
+session qdbus6 org.kde.KWin /KWin supportInformation | sed -n 's/^OpenGL renderer string: *//p' | head -1
 printf 'vk='
 session vulkaninfo --summary 2>/dev/null | sed -n 's/.*deviceName *= *//p' | head -1
 printf 'encoder='
@@ -38,6 +40,7 @@ data.update(boot=boot,host_boot=pathlib.Path('/proc/sys/kernel/random/boot_id').
             checked=datetime.datetime.now().astimezone().isoformat(),host_mode=native,
             ssh='@SSH_ALIAS@')
 data['checks']={'display':native==data['mode'],'nvidia':'NVIDIA' in data['gpu'],
+                'KWin desktop':'NVIDIA' in data.get('desktop',''),
                 'OpenGL':'NVIDIA' in data['gl'],'Vulkan':'NVIDIA' in data['vk'],
                 'NVENC':'nvenc' in data['encoder'].lower(),
                 'refresh rate':abs(data['host_refresh_hz']-data['refresh_hz'])<0.6}

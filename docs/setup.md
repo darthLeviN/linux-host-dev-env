@@ -59,7 +59,9 @@ The installer replaces `@FIELD@` tokens with local values. Use the **installed**
 
 ## 4. Guest helpers
 
-For a fresh setup, review the installed `guest-setup` script first. It installs packages and **replaces Sunshine settings**. Copy it, `sync-screen`, `gpu-defaults` and a verified `sunshine.deb` into the guest user’s home. Run `sudo bash guest-setup` there. Enable Sunshine in the desktop session and pair Moonlight.
+For a fresh setup, review the installed `guest-setup` script first. It installs packages and **replaces Sunshine settings**. Copy it, `sync-screen`, `gpu-defaults`, `kwin-gpu` and a verified `sunshine.deb` into the guest user’s home. Run `sudo bash guest-setup` there. Enable Sunshine in the desktop session and pair Moonlight.
+
+On the next Plasma Wayland login, `kwin-gpu` puts NVIDIA first for desktop composition and keeps Virtio for the virtual monitor. Check `qdbus6 org.kde.KWin /KWin supportInformation | grep 'OpenGL renderer string'` in the guest. If the screen stays blank, use SSH or a text console to remove `/etc/systemd/user/plasma-kwin_wayland.service.d/90-rtx.conf` and start a fresh desktop session.
 
 For optional single-key SSH access, test your dedicated key first. Keep console access open. Install only its public key as `/etc/ssh/kubuntu-vm.pub` (root-owned, mode `0644`) and the rendered `00-vm-key.conf` under `/etc/ssh/sshd_config.d/`. Validate with `sudo sshd -t`, inspect `sudo sshd -T`, reload SSH and test a separate connection before closing the console.
 

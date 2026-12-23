@@ -14,7 +14,7 @@ Use `~/.local/bin/@LAUNCHER@ start` for a stopped guest. Do not bypass the share
 ## Diagnose in order
 
 1. Check `lspci -nnk -s @GPU_PCI@` on the host and `ssh @SSH_ALIAS@ nvidia-smi` in the guest.
-2. Run `python3 ~/.local/share/@LAUNCHER@/verify`. Check OpenGL and Vulkan independently in the Plasma session.
+2. Run `python3 ~/.local/share/@LAUNCHER@/verify`. Check KWin’s own OpenGL renderer via `qdbus6 org.kde.KWin /KWin supportInformation` in the guest session. An NVIDIA GLX client or active NVENC stream can coexist with CPU desktop composition. Check Vulkan separately.
 3. Compare the active modes from `kscreen-doctor -j` on both desktops. Check the `@LAUNCHER@-screen.timer` user unit and SSH agent if sync fails.
 4. For black frames, compare the VM console with the decoded Moonlight picture. Check KWin buffer imports and Sunshine capture errors. Preserve the Plasma and Sunshine PRIME exceptions when the desktop uses a virtual monitor.
 5. Verify a moving application and cursor in Moonlight. Encoder availability, negotiated refresh rate and delivered frames per second are separate measurements.
