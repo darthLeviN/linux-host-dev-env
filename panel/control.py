@@ -16,6 +16,7 @@ HOME = Path.home()
 KUBUNTU = '@UUID@'
 LAUNCHER = HOME / '.local/bin/@LAUNCHER@'
 PROFILES = Path(__file__).with_name('profiles.json')
+SLEEP_MARK = HOME/'.local/state/vm-panel'/('sleep-'+KUBUNTU)
 GIB = 1024**3
 STATES = ['Unknown','Running','Blocked','Paused','Stopping','Off','Crashed','Suspended']
 lv.registerErrorHandler(lambda *_: None, None)
@@ -64,6 +65,13 @@ def action(cmd, uid):
             os.execv(LAUNCHER,[str(LAUNCHER),'start'])
         with start_guard(uid,passthrough(d.XMLDesc(lv.VIR_DOMAIN_XML_INACTIVE)),c):
             d.create()
+    elif cmd == 'sleep' and uid == KUBUNTU:
+        if d.state()[0]!=lv.VIR_DOMAIN_RUNNING or not passthrough(d.XMLDesc(0)):
+            raise RuntimeError('Sleep requires the running GPU guest.')
+        with start_guard(uid,True,c):
+            hibernate(d)
+    elif cmd == 'wake' and d.state()[0]==lv.VIR_DOMAIN_PMSUSPENDED:
+        d.pMWakeup(0)
     elif cmd == 'stop':
         if d.state()[0]!=lv.VIR_DOMAIN_RUNNING:
             raise RuntimeError('The VM is no longer running.')
@@ -119,23 +127,64 @@ def ssh_ready(alias):
         pass
     return False
 
-def agent_probe():
-    """Use the fixed telemetry command as the configured non-root desktop user."""
+def agent_exec(domain,path,args,seconds=3):
     import libvirt_qemu
-    connection=lv.open(URI)
-    domain=connection.lookupByUUIDString(KUBUNTU)
     def call(command, **arguments):
         payload=json.dumps(dict(execute=command,arguments=arguments))
         return json.loads(libvirt_qemu.qemuAgentCommand(domain,payload,1,0))['return']
-    proc=call('guest-exec',**{'path':'/usr/sbin/runuser',
-        'arg':['-u','@GUEST_USER@','--','/bin/sh','-c',PROBE],'capture-output':True})
-    deadline=time.monotonic()+3
+    proc=call('guest-exec',**{'path':path,'arg':args,'capture-output':True})
+    deadline=time.monotonic()+seconds
     while time.monotonic()<deadline:
         time.sleep(.08)
         result=call('guest-exec-status',pid=proc['pid'])
         if result.get('exited'):
-            return base64.b64decode(result.get('out-data','')).decode(errors='replace')
-    return ''
+            return result.get('exitcode',1),base64.b64decode(result.get('out-data','')).decode(errors='replace')
+    return 1,''
+
+def agent_probe():
+    domain=lv.open(URI).lookupByUUIDString(KUBUNTU)
+    return agent_exec(domain,'/usr/sbin/runuser',
+        ['-u','@GUEST_USER@','--','/bin/sh','-c',PROBE])[1]
+
+CHECK_SLEEP=r'''set -eu
+export LC_ALL=C
+fail() { echo "$1"; exit 1; }
+temp=$(timeout 5 nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits) || fail "GPU unavailable. Sleep cancelled."
+case "$temp" in
+  *"requires reset"*) fail "RTX needs recovery. Save work and shut down cleanly before using Sleep.";;
+  ''|*[!0-9]*) fail "Cannot verify GPU health.";;
+esac
+test "$(readlink -f /boot/vmlinuz)" = "/boot/vmlinuz-$(uname -r)" || fail "Boot kernel changed. Start the updated kernel before Sleep."
+uuid=$(findmnt -no UUID -T /swapfile)
+offset=$(filefrag -v /swapfile | awk '$1=="0:" {split($4,a,".");print a[1];exit}')
+test "$(swapon --noheadings --show=NAME)" = /swapfile &&
+grep -Fxq "RESUME=UUID=$uuid" /etc/vm-panel-resume.conf &&
+grep -Fxq "resume_offset=$offset" /etc/vm-panel-resume.conf || fail "Check guest resume settings before Sleep."
+test "$(awk '/^SwapFree:/{print $2}' /proc/meminfo)" -gt $(( $(cat /sys/power/image_size)/1024 + 524288 )) || fail "Free more guest swap before Sleep."
+test "$(df -B1 --output=avail /var | tail -1)" -gt $(( $(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)*1100000 )) || fail "Insufficient guest disk space for GPU memory."
+systemctl is-enabled --quiet nvidia-hibernate.service
+systemctl is-enabled --quiet nvidia-resume.service
+busctl call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager CanHibernate | grep -q '"yes"' || fail "Guest hibernation unavailable."
+'''
+
+def hibernate(domain):
+    code,msg=agent_exec(domain,'/bin/sh',['-c',CHECK_SLEEP],10)
+    if code:
+        raise RuntimeError(msg.strip() or 'Guest sleep checks failed.')
+    SLEEP_MARK.parent.mkdir(parents=True,exist_ok=True)
+    SLEEP_MARK.write_text(str(domain.ID()))
+    try:
+        code,_=agent_exec(domain,'/usr/bin/systemctl',['--no-block','hibernate'],5)
+        if code:
+            raise RuntimeError('Guest refused hibernation.')
+        deadline=time.monotonic()+150
+        while domain.isActive() and time.monotonic()<deadline:
+            time.sleep(1)
+        if domain.isActive():
+            raise RuntimeError('Sleep unconfirmed. Check the guest before retrying.')
+    except Exception:
+        SLEEP_MARK.unlink(missing_ok=True)
+        raise
 
 def enrich(row, alias):
     text=''
@@ -205,6 +254,11 @@ def snapshot(selected, expanded):
                  active=active,pci=pci,state=STATES[state] if state<len(STATES) else 'Unknown',
                  kubuntu=uid==KUBUNTU,ssh=bool(profile.get('ssh')),cores=cores,allocated=ram,
                  ramTotal=ram,online=False,sunshine=False,filesystem=False,ts=time.monotonic())
+        if uid==KUBUNTU and SLEEP_MARK.exists():
+            if not active and state==lv.VIR_DOMAIN_SHUTOFF:
+                row['state']='Sleeping'
+            elif active and SLEEP_MARK.read_text()!=str(domain.ID()):
+                SLEEP_MARK.unlink(missing_ok=True)
         if active:
             if 'vcpu.0.time' in stat:
                 row['cpuTime']=sum(stat.get(f'vcpu.{n}.time',0) for n in range(cores))/1e9

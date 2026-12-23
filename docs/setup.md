@@ -76,3 +76,11 @@ While your desktop session is active, `vm-panel-sleep.service` asks logind to in
 For passthrough, the service uses QEMU Guest Agent to request guest suspend-to-RAM before host sleep. The guest needs ACPI S3, a working guest agent and the NVIDIA suspend/resume hooks. It waits up to 25 seconds, subject to logind’s deadline. Host sleep can proceed even if the guest does not respond. On resume it requests wakeup only for the same guest instance.
 
 GPU recovery depends on hardware and firmware. Save your work before testing a sleep cycle. Check `journalctl --user -u vm-panel-sleep.service` and the guest’s `nvidia-smi` afterward. The service never resets a GPU or powers off a guest.
+
+For a stricter host check, review `host/install-suspend-check` and run `sudo bash host/install-suspend-check "$(virsh -c qemu:///system domuuid VM_NAME)"` with your VM name. This adds a systemd precondition for normal host suspend. An active PCI guest with that UUID must reach ACPI S3 first. A failed check cancels suspend, including lid-triggered suspend. Check that the laptop actually sleeps before packing it. This check does not cover other sleep modes or direct kernel requests.
+
+### Sleep and release the GPU
+
+For the primary Kubuntu VM, run `bash setup-vm-sleep` as root **inside the guest** after reviewing the script from `workflow/`. It targets initramfs-tools with a single active ext4 `/swapfile`, a matching current boot kernel and NVIDIA sleep services. It rebuilds the current initramfs and requires NVIDIA preparation to succeed before guest suspend or hibernation. Reconfigure after replacing swap. Hibernation writes sensitive memory contents to guest storage; protect the VM disk accordingly.
+
+Choose **Sleep** and confirm to hibernate. Wait for inactivity before starting another VM. **Wake** uses the standard guarded GPU start. The Sleeping label records a requested hibernation followed by power-off; it cannot verify the saved image. Keep the same VM hardware and disk, avoid fallback boots, and save work before testing. A failed driver check, insufficient free swap or a kernel change can prevent hibernation.

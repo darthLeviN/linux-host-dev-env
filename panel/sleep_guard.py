@@ -7,7 +7,7 @@ import dbus
 from dbus.mainloop.glib import DBusGMainLoop
 from gi.repository import GLib
 import libvirt as lv
-from control import KUBUNTU, URI, passthrough
+from control import KUBUNTU, URI, passthrough, agent_exec
 
 
 class Coordinator:
@@ -78,10 +78,16 @@ class Coordinator:
             vm = self.guest()
             if vm is None or vm.state()[0] != lv.VIR_DOMAIN_RUNNING or not passthrough(vm.XMLDesc(0)):
                 return
+            code,temp = agent_exec(vm,'/usr/bin/timeout',
+                ['4','nvidia-smi','--query-gpu=temperature.gpu','--format=csv,noheader,nounits'],5)
+            if code or not temp.strip().isdigit():
+                print('GPU health check failed; skipping unsafe guest suspend', flush=True)
+                return
             self.pending.write_text(str(vm.ID()))
-            # QEMU Guest Agent asks guest systemd to run its suspend hooks,
-            # including NVIDIA video memory preservation. A vCPU pause cannot do this.
-            vm.pMSuspendForDuration(lv.VIR_NODE_SUSPEND_TARGET_MEM, 0, 0)
+            # Avoid guest-suspend-ram's raw sysfs fallback on systemd failure.
+            code,_ = agent_exec(vm,'/usr/bin/systemctl',['--no-block','suspend'],4)
+            if code:
+                print('Guest suspend request unconfirmed', flush=True)
             while time.monotonic() < deadline:
                 if vm.state()[0] == lv.VIR_DOMAIN_PMSUSPENDED:
                     print('Guest entered suspend-to-RAM', flush=True)

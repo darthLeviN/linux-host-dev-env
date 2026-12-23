@@ -89,7 +89,8 @@ class Panel(QObject):
             r['history']=[[now-t,v] for t,v in points]
             if uid in self.busy:
                 verb,deadline=self.busy[uid]
-                if (verb=='Stopping' and not r['active']) or (verb!='Stopping' and r['state']=='Running'):
+                going_off=verb in ('Stopping','Saving')
+                if (going_off and not r['active']) or (not going_off and r['state']=='Running'):
                     self.busy.pop(uid)
                 elif now>deadline:
                     self.busy.pop(uid)
@@ -114,16 +115,17 @@ class Panel(QObject):
 
     @pyqtSlot(str,str)
     def action(self,cmd,uid):
-        verbs={'start':'Starting','stop':'Stopping','resume':'Resuming'}
+        verbs={'start':'Starting','stop':'Stopping','resume':'Resuming','sleep':'Saving','wake':'Waking'}
+        timeout=180 if cmd=='sleep' else 90
         if cmd in verbs:
             if uid in self.busy:return
-            self.busy[uid]=(verbs[cmd],time.monotonic()+100)
+            self.busy[uid]=(verbs[cmd],time.monotonic()+timeout+10)
         def done(code,out,err):
             if code:
                 if cmd in verbs:self.busy.pop(uid,None)
                 self.message.emit((err or out or 'Command timed out. Check the VM console.').strip()[-280:])
             self.poll()
-        self.process([cmd,uid],90000,done)
+        self.process([cmd,uid],timeout*1000,done)
 
 app=QGuiApplication(sys.argv)
 app.setApplicationName('VM Panel')

@@ -1,0 +1,38 @@
+#!/bin/bash
+# Run only inside an Ubuntu guest with one active ext4 /swapfile.
+set -euo pipefail
+export LC_ALL=C
+[[ $(systemd-detect-virt) == kvm && $(findmnt -no FSTYPE /) == ext4 ]]
+[[ $(swapon --noheadings --show=NAME) == /swapfile ]]
+[[ $(getconf PAGESIZE) == 4096 && $(stat -fc %S /swapfile) == 4096 ]]
+[[ $(readlink -f /boot/vmlinuz) == /boot/vmlinuz-$(uname -r) ]]
+systemctl is-enabled nvidia-{hibernate,suspend,resume}.service
+cat >/etc/initramfs-tools/hooks/vm-resume <<'HOOK'
+#!/bin/sh
+set -eu
+[ "${1:-}" != prereqs ] || exit 0
+export LC_ALL=C
+uuid=$(findmnt -no UUID -T /swapfile)
+offset=$(filefrag -v /swapfile | awk '$1=="0:" {split($4,a,"."); print a[1];exit}')
+test -n "$uuid"
+test "$offset" -gt 0
+test "$(blkid -p -O "$((offset*4096))" -s TYPE -o value "/dev/disk/by-uuid/$uuid")" = swap
+printf 'RESUME=UUID=%s\nresume_offset=%s\n' "$uuid" "$offset" >"$DESTDIR/conf/conf.d/zz-vm-resume"
+HOOK
+chmod 755 /etc/initramfs-tools/hooks/vm-resume
+update-initramfs -u -k "$(uname -r)"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+unmkinitramfs /boot/initrd.img-"$(uname -r)" "$tmp"
+conf=$(find "$tmp" -path '*/conf/conf.d/zz-vm-resume' -print -quit)
+test -s "$conf"
+install -m644 "$conf" /etc/vm-panel-resume.conf
+install -d /etc/systemd/sleep.conf.d
+printf '[Sleep]\nHibernateMode=shutdown\n' >/etc/systemd/sleep.conf.d/80-vm-panel.conf
+for mode in suspend hibernate; do
+    dir=/etc/systemd/system/systemd-$mode.service.d
+    install -d "$dir"
+    printf '[Unit]\nRequires=nvidia-%s.service\nAfter=nvidia-%s.service\n' "$mode" "$mode" >"$dir/80-vm-panel.conf"
+done
+systemctl daemon-reload
+cat /etc/vm-panel-resume.conf

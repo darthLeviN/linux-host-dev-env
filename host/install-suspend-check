@@ -1,0 +1,24 @@
+#!/bin/bash
+set -eu
+[[ $1 =~ ^[a-f0-9-]{36}$ ]]
+install -d /usr/local/libexec
+cat >/usr/local/libexec/vm-panel-check-suspend <<'PY'
+#!/usr/bin/python3 -I
+import sys
+import libvirt as lv
+import xml.etree.ElementTree as ET
+
+conn = lv.openReadOnly('qemu:///system')
+for vm in conn.listAllDomains(lv.VIR_CONNECT_LIST_DOMAINS_ACTIVE):
+    if vm.UUIDString() != sys.argv[1]:
+        continue
+    if ET.fromstring(vm.XMLDesc(0)).find("./devices/hostdev[@type='pci']") is None:
+        continue
+    if vm.state()[0] != lv.VIR_DOMAIN_PMSUSPENDED:
+        sys.exit('Guest has not entered suspend-to-RAM; cancelling unsafe host sleep.')
+PY
+chmod 755 /usr/local/libexec/vm-panel-check-suspend
+dir=/etc/systemd/system/systemd-suspend.service.d
+install -d "$dir"
+printf '[Service]\nExecStartPre=/usr/bin/timeout 8 /usr/local/libexec/vm-panel-check-suspend %s\n' "$1" >"$dir/80-vm-panel.conf"
+systemctl daemon-reload

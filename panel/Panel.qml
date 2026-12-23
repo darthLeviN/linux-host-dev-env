@@ -22,6 +22,7 @@ Window {
     property bool expanded: true
     property bool choosing: false
     property bool confirming: false
+    property bool sleepChoice: false
     property string selected: ""
     property string error: ""
     property var machines: []
@@ -362,25 +363,32 @@ Window {
                     visible:!!root.vm.uid && !root.confirming
                     Btn {
                         Layout.fillWidth:true
-                        label:root.vm.pending?root.vm.pending+"…":root.running?(root.vm.kubuntu?"Moonlight":"Console"):root.vm.state==="Paused"?"Resume":"Start VM"
+                        label:root.vm.pending?root.vm.pending+"…":root.running?(root.vm.kubuntu?"Moonlight":"Console"):root.vm.state==="Paused"?"Resume":["Sleeping","Suspended"].includes(root.vm.state)?"Wake":"Start VM"
                         glyph:root.running?"connect":"play";fill:root.accent;ink:"#0b2824"
-                        enabled:!root.vm.pending && !root.locked && (root.running||!root.vm.active||root.vm.state==="Paused")
-                        onClicked:root.act(root.running?"connect":root.vm.state==="Paused"?"resume":"start")
+                        enabled:!root.vm.pending && !root.locked && (root.running||!root.vm.active||["Paused","Suspended"].includes(root.vm.state))
+                        onClicked:root.act(root.running?"connect":root.vm.state==="Paused"?"resume":root.vm.state==="Suspended"?"wake":"start")
                     }
                     Btn {
-                        Layout.preferredWidth:110;label:"Stop";glyph:"power";ink:root.warn;fill:"#372830"
+                        visible:!!root.vm.kubuntu && !!root.vm.pci && root.running
+                        Layout.preferredWidth:78;label:"Sleep";ink:root.blue;fill:"#243347"
+                        hint:"Hibernate and release GPU"
+                        enabled:!root.vm.pending
+                        onClicked:{root.sleepChoice=true;root.confirming=true}
+                    }
+                    Btn {
+                        Layout.preferredWidth:90;label:"Stop";glyph:"power";ink:root.warn;fill:"#372830"
                         enabled:root.running&&!root.vm.pending
-                        onClicked:root.confirming=true
+                        onClicked:{root.sleepChoice=false;root.confirming=true}
                     }
                 }
                 Column {
                     width:parent.width;visible:root.confirming;spacing:9
-                    Label {text:"Shut down "+(root.vm.name||"")+"?";width:parent.width;font.weight:Font.DemiBold}
-                    Label {text:"Save your work first. This ends the session.";color:root.dim;font.pixelSize:13}
+                    Label {text:(root.sleepChoice?"Hibernate ":"Shut down ")+(root.vm.name||"")+"?";width:parent.width;font.weight:Font.DemiBold}
+                    Label {text:root.sleepChoice?"Save work first. Sleep saves to disk and releases the GPU. Wake needs the same GPU.":"Save your work first. This ends the session.";width:parent.width;wrapMode:Text.Wrap;color:root.dim;font.pixelSize:13}
                     RowLayout {
                         width:parent.width;spacing:8
                         Btn {Layout.fillWidth:true;label:"Cancel";onClicked:root.confirming=false}
-                        Btn {Layout.fillWidth:true;label:"Shut down";glyph:"power";fill:"#ff9994";ink:"#35151a";onClicked:root.act("stop")}
+                        Btn {Layout.fillWidth:true;label:root.sleepChoice?"Sleep":"Shut down";glyph:root.sleepChoice?"":"power";fill:root.sleepChoice?root.blue:"#ff9994";ink:"#151a25";onClicked:root.act(root.sleepChoice?"sleep":"stop")}
                     }
                 }
                 Label {

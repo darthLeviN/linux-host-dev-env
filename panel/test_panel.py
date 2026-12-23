@@ -49,6 +49,10 @@ assert not w.property('confirming') and not m.calls
 click(295,238)
 click(250,305)
 assert m.calls==[('stop','one')],m.calls
+click(207,238)
+assert w.property('confirming') and w.property('sleepChoice')
+click(250,323)
+assert m.calls.pop()==('sleep','one'),m.calls
 click(150,175)
 assert w.property('choosing')
 click(150,188)
@@ -60,4 +64,4 @@ m.update.emit(json.dumps(rows))
 QTest.qWait(75)
 click(100,237)
 assert m.calls[-1]==('start','two'),m.calls
-print('Passed: collapse, reopen, cancel, shutdown, selection, lockout, start.')
+print('Passed: collapse, reopen, cancel, shutdown, sleep, selection, lockout, start.')

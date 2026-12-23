@@ -187,7 +187,9 @@ def probe(vm, wait=0):
         # Use test to distinguish a missing utility from a disabled guest-exec command.
         if guest_run(vm, '/usr/bin/test', ['-x', '/usr/bin/nvidia-smi'], 10)[0]:
             return ''
-        code, text = guest_run(vm, '/usr/bin/nvidia-smi', ['--query-gpu=pci.device_id','--format=csv,noheader'], 15)
+        code, text = guest_run(vm, '/usr/bin/nvidia-smi', ['--query-gpu=pci.device_id,temperature.gpu,utilization.gpu','--format=csv,noheader'], 15)
+        require('requires reset' not in text.lower(),
+                'NVIDIA requires a GPU reset. Save work before a clean guest shutdown and start.')
         return text if code == 0 else 'driver unavailable'
     except lv.libvirtError:
         return None
