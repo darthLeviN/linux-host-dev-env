@@ -1,0 +1,101 @@
+#!/usr/bin/python3
+import json, pathlib, subprocess as sp, sys, xml.etree.ElementTree as ET, time, os
+os.environ['LC_ALL']='C.UTF-8'
+
+base = pathlib.Path.home()/'.local/share/@LAUNCHER@'
+cmd = sys.argv[1] if len(sys.argv) > 1 else 'status'
+virsh = ['virsh','-c','qemu:///system']
+def read(*args):
+    return sp.check_output(args,text=True).strip()
+def resolution(with_scale=False):
+    outputs = json.loads(read('kscreen-doctor','-j'))['outputs']
+    screen = min((o for o in outputs if o['enabled'] and o['connected']),key=lambda o:o['priority'])
+    mode = next(m for m in screen['modes'] if m['id']==screen['currentModeId'])
+    size = mode['size']
+    pixels=(str(size['width']),str(size['height']))
+    return (*pixels,str(screen['scale']),str(round(mode['refreshRate']))) if with_scale else pixels
+def client_mode():
+    import re, tempfile
+    cfg=pathlib.Path.home()/'.config/Moonlight Game Streaming Project/Moonlight.conf'
+    w,h,_,fps=resolution(True)
+    original=cfg.read_text()
+    general,sep,rest=original.partition('\n[')
+    if not general.startswith('[General]\n'):
+        sys.exit('Unexpected Moonlight settings layout')
+    updated=re.sub(r'(?m)^(width|height|fps)=.*\n?', '', general)
+    updated=updated.replace('[General]\n',f'[General]\nwidth={w}\nheight={h}\nfps={fps}\n',1)+sep+rest
+    if updated!=original:
+        with tempfile.NamedTemporaryFile('w',dir=cfg.parent,delete=False) as tmp:
+            tmp.write(updated)
+        if cfg.read_text()!=original:
+            os.unlink(tmp.name)
+            sys.exit('Moonlight preferences changed during update')
+        os.replace(tmp.name,cfg)
+    cfg.chmod(0o600)
+if cmd in ('client','client-mode'):
+    client_mode()
+    if cmd=='client':
+        os.execl(base/'Moonlight.AppImage','Moonlight.AppImage')
+elif cmd in ('start','fallback'):
+    sys.path.insert(0,str(base.parent/'vm-panel'))
+    from control import start_guard, KUBUNTU
+    try:
+        start_lock=start_guard(KUBUNTU,cmd=='start')
+    except RuntimeError as err:
+        sys.exit(str(err))
+    if read(*virsh,'domstate','@DOMAIN@') != 'shut off':
+        sys.exit('VM must be shut off first.')
+    if read('findmnt','-no','UUID','-T','@DISK@')!='@STORAGE_UUID@':
+        sys.exit('Unexpected VM storage filesystem')
+    xml=ET.parse(base/'domain.xml')
+    if xml.findtext('uuid')!=KUBUNTU or xml.findtext('name')!='@DOMAIN@' or read(*virsh,'domuuid','@DOMAIN@')!=KUBUNTU:
+        sys.exit('Domain identity changed')
+    devices=xml.find('devices')
+    if cmd=='fallback':
+        for dev in devices.findall('hostdev'):
+            devices.remove(dev)
+    else:
+        gpu=pathlib.Path('/sys/bus/pci/devices/@GPU_PCI@')
+        if (gpu/'device').read_text().strip()!='@GPU_ID@' or (gpu/'boot_vga').read_text().strip()!='0':
+            sys.exit('Unexpected GPU or active boot GPU')
+        if 'Unknown header' in read('lspci','-vs','@GPU_PCI@'):
+            sys.exit('GPU is unresponsive after PCI reset. Power off the laptop fully or use @LAUNCHER@ fallback.')
+        if {x.name for x in (gpu/'iommu_group/devices').iterdir()}!={'@GPU_PCI@','@AUDIO_PCI@'}:
+            sys.exit('IOMMU group changed')
+        if any(f.read_text().strip()=='connected' for f in gpu.glob('drm/card*/card*-*/status')):
+            sys.exit('Disconnect NVIDIA displays before passthrough')
+        nodes=list(gpu.glob('drm/card*'))+list(gpu.glob('drm/renderD*'))
+        if nodes and sp.run(['fuser','-s',*['/dev/dri/'+p.name for p in nodes]]).returncode==0:
+            sys.exit('Close programs using the NVIDIA GPU before passthrough.')
+    w,h=resolution()
+    resolution_node=devices.find('video/model/resolution')
+    if resolution_node is not None:
+        resolution_node.attrib.update(x=w,y=h)
+    xml.write(base/'active.xml')
+    sp.run(virsh+['define','--validate',base/'active.xml'],check=True)
+    sp.run(virsh+['start','@DOMAIN@'],check=True)
+elif cmd in ('launch','stream'):
+    if cmd=='launch':
+        if read(*virsh,'domstate','@DOMAIN@')=='shut off':
+            result=sp.run([__file__,'start'],capture_output=True,text=True)
+            if result.returncode:
+                sys.exit(sp.call(['kdialog','--error',result.stderr]))
+        for attempt in range(45):
+            try:
+                apps=sp.run([base/'Moonlight.AppImage','list','@GUEST_IP@'],timeout=4,capture_output=True,text=True)
+                if 'Desktop' in apps.stdout.splitlines():
+                    break
+            except sp.TimeoutExpired:
+                pass
+            time.sleep(2)
+        else:
+            sys.exit(sp.call(['kdialog','--error','Sunshine unavailable. Check the VM console.']))
+    w,h,_,fps=resolution(True)
+    sp.run([base/'Moonlight.AppImage','stream','--resolution',w+'x'+h,'--fps',fps,'@GUEST_IP@','Desktop'],check=True)
+elif cmd=='sync':
+    if read(*virsh,'domstate','@DOMAIN@')=='running':
+        sys.exit(sp.call(['ssh','-oBatchMode=yes','-oConnectTimeout=3','@SSH_ALIAS@','/usr/local/bin/sync-screen',*resolution(True)]))
+elif cmd in ('status','stop'):
+    sp.run(virsh+['shutdown' if cmd=='stop' else 'dominfo','@DOMAIN@'],check=True)
+else:
+    sys.exit('Usage: @LAUNCHER@ [launch|start|fallback|sync|stream|status|stop]')

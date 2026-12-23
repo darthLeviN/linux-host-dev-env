@@ -1,0 +1,5 @@
+[Unit]
+Description=Local SSH forwarding for @LAUNCHER@
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd @GUEST_IP@:22
+NoNewPrivileges=true

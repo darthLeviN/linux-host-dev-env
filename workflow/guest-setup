@@ -1,0 +1,41 @@
+#!/bin/bash
+set -eu
+export DEBIAN_FRONTEND=noninteractive
+user=@GUEST_USER@
+group=$(id -gn "$user")
+cd "$(getent passwd "$user" | cut -d: -f6)"
+install -m755 sync-screen /usr/local/bin/
+apt-get -y install ./sunshine.deb mesa-utils vulkan-tools
+install -d -o "$user" -g "$group" .config/sunshine
+cat >.config/sunshine/sunshine.conf <<'EOF'
+sunshine_name = @DOMAIN@
+origin_web_ui_allowed = pc
+upnp = disabled
+capture = kwin
+minimum_fps_target = 0
+EOF
+chown "$user:$group" .config/sunshine/sunshine.conf
+echo uinput >/etc/modules-load.d/sunshine.conf
+install -m755 gpu-defaults /usr/local/sbin/
+for unit in plasma-plasmashell app-dev.lizardbyte.app.Sunshine; do
+    dir=.config/systemd/user/$unit.service.d
+    install -d -o "$user" -g "$group" "$dir"
+    cat >"$dir/90-display.conf" <<'EOF'
+[Service]
+UnsetEnvironment=__NV_PRIME_RENDER_OFFLOAD __GLX_VENDOR_LIBRARY_NAME __VK_LAYER_NV_optimus
+EOF
+    chown "$user:$group" "$dir/90-display.conf"
+done
+mkdir -p /etc/environment.d
+cat >/etc/systemd/system/gpu-defaults.service <<'EOF'
+[Unit]
+After=systemd-modules-load.service
+Before=display-manager.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/gpu-defaults
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl enable gpu-defaults

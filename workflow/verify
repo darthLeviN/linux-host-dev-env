@@ -1,0 +1,58 @@
+#!/usr/bin/python3
+import json, os, pathlib, subprocess as sp, sys, datetime, tempfile
+from PIL import Image
+
+base = pathlib.Path(__file__).parent
+report = base/'last-test.json'
+def output(*args):
+    return sp.check_output(args, text=True, timeout=45).strip()
+
+ssh=['ssh','-oBatchMode=yes','-oConnectTimeout=4','@SSH_ALIAS@']
+boot=output(*ssh,'cat /proc/sys/kernel/random/boot_id')
+if '--once' in sys.argv and report.exists() and json.loads(report.read_text())['boot']==boot:
+    sys.exit(0)
+remote=r'''
+set -e
+systemctl --user is-active --quiet plasma-kwin_wayland
+systemctl --user is-active --quiet sunshine
+session() { systemd-run --user -q --wait --pipe "$@"; }
+printf 'mode='
+session kscreen-doctor -j | python3 -c 'import sys,json; o=next(o for o in json.load(sys.stdin)["outputs"] if o["enabled"]); m=next(m for m in o["modes"] if m["id"]==o["currentModeId"]); print(m["name"].split("@")[0]); print("refresh_hz="+str(round(m["refreshRate"],3)))'
+printf 'gpu='
+timeout 12 nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | grep -m1 NVIDIA || echo unavailable
+printf 'gl='
+session glxinfo -B 2>/dev/null | sed -n 's/^OpenGL renderer string: //p' | head -1
+printf 'vk='
+session vulkaninfo --summary 2>/dev/null | sed -n 's/.*deviceName *= *//p' | head -1
+printf 'encoder='
+journalctl --user -b -u app-dev.lizardbyte.app.Sunshine.service -o cat | sed -n 's/.*Found H.264 encoder: //p' | tail -1
+'''
+data=dict(line.split('=',1) for line in output(*ssh,'bash -s <<\'END\'\n'+remote+'\nEND').splitlines() if '=' in line)
+if not all(data.get(k) for k in ('mode','gpu','gl','vk','encoder')):
+    sys.exit('Guest session not ready for verification')
+screen=min((o for o in json.loads(output('kscreen-doctor','-j'))['outputs'] if o['enabled']),key=lambda o:o['priority'])
+native=next(m['name'] for m in screen['modes'] if m['id']==screen['currentModeId']).split('@')[0]
+data['host_refresh_hz']=next(m['refreshRate'] for m in screen['modes'] if m['id']==screen['currentModeId'])
+data['refresh_hz']=float(data['refresh_hz'])
+data.update(boot=boot,host_boot=pathlib.Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
+            checked=datetime.datetime.now().astimezone().isoformat(),host_mode=native,
+            ssh='@SSH_ALIAS@')
+data['checks']={'display':native==data['mode'],'nvidia':'NVIDIA' in data['gpu'],
+                'OpenGL':'NVIDIA' in data['gl'],'Vulkan':'NVIDIA' in data['vk'],
+                'NVENC':'nvenc' in data['encoder'].lower(),
+                'refresh rate':abs(data['host_refresh_hz']-data['refresh_hz'])<0.6}
+with tempfile.TemporaryDirectory() as temp:
+    frame=pathlib.Path(temp)/'console.png'
+    output('virsh','-c','qemu:///system','screenshot','@DOMAIN@',str(frame))
+    with Image.open(frame) as im:
+        pixels=im.convert('L').resize((160,100))
+        data['checks']['guest picture']=sum(pixels.histogram()[16:])>160
+tmp=report.with_suffix('.'+str(os.getpid()))
+tmp.write_text(json.dumps(data,indent=2)+'\n')
+tmp.replace(report)
+print(report.read_text())
+failed=[k for k,v in data['checks'].items() if not v]
+if '--once' in sys.argv:
+    sp.run(['notify-send','@DOMAIN@','Failed checks: '+', '.join(failed) if failed else 'Guest picture and NVIDIA detected. NVENC available.'])
+else:
+    sys.exit(bool(failed))

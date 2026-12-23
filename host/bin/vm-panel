@@ -1,0 +1,5 @@
+#!/bin/sh
+if systemctl --user is-active --quiet vm-panel.service; then
+    exec systemctl --user kill --kill-whom=main --signal=USR1 vm-panel.service
+fi
+exec systemctl --user start vm-panel.service

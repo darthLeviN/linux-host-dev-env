@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Render private settings only into the current user's installation."""
+import argparse
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import uuid
+import xml.etree.ElementTree as ET
+
+root = Path(__file__).resolve().parent
+home = Path.home()
+private = home / '.config/linux-host-dev-env'
+args = argparse.ArgumentParser()
+args.add_argument('--check', action='store_true', help='validate without installing')
+check = args.parse_args().check
+os.umask(0o077)
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
+def pci(address):
+    fields = [int(address.get(k), 0) for k in ('domain', 'bus', 'slot', 'function')]
+    return '%04x:%02x:%02x.%x' % tuple(fields)
+
+
+require(os.geteuid() != 0, 'Run as your desktop user.')
+require(not private.resolve().is_relative_to(root), 'Keep private settings outside the repository.')
+require(all((private / f).is_file() for f in ['settings.json', 'domain.xml']),
+        'Missing local configuration. See docs/setup.md.')
+settings = json.loads((private / 'settings.json').read_text())
+require(settings.keys() == json.loads((root / 'settings.example').read_text()).keys(),
+        'Check local settings against settings.example.')
+xml = (private / 'domain.xml').read_text()
+domain = ET.fromstring(xml)
+uid = str(uuid.UUID(domain.findtext('uuid', '')))
+name = domain.findtext('name', '')
+launcher = settings['launcher']
+require(launcher != 'vm-panel', 'Choose a distinct launcher name.')
+for value in [name, launcher, settings['guest_user'], settings['ssh_alias']]:
+    require(re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*', value), 'Invalid name or SSH alias.')
+require(ipaddress.IPv4Address(settings['bind_ip']).is_loopback, 'SSH must bind to loopback.')
+require(ipaddress.IPv4Address(settings['guest_ip']).is_private and
+        not settings['guest_ip'].startswith('192.0.2.'), 'Set the guest address.')
+require(type(settings['bind_port']) is int and 1024 <= settings['bind_port'] <= 65535,
+        'Invalid local port.')
+require(re.fullmatch(r'0x[0-9a-f]{4}', settings['gpu_id']), 'Invalid GPU device ID.')
+require(re.fullmatch(r'[a-fA-F0-9-]+', settings['storage_uuid']), 'Invalid filesystem UUID.')
+gpu = settings['gpu_pci']
+require(re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.0', gpu), 'Invalid GPU address.')
+audio = gpu[:-1] + '1'
+devices = domain.findall('./devices/hostdev')
+require(len(devices) == 2 and all(d.get('type') == 'pci' and d.get('managed') == 'yes' for d in devices)
+        and {pci(d.find('source/address')) for d in devices} == {gpu, audio},
+        'Expected exactly two managed PCI functions for GPU and audio.')
+disk = domain.find("./devices/disk[@device='disk']/source").get('file', '')
+for path in [disk, str(home)]:
+    require(re.fullmatch(r'/[A-Za-z0-9_./+-]+', path), 'Use simple absolute paths without spaces.')
+values = {k.upper(): str(v) for k, v in settings.items()}
+values.update(UUID=uid, DOMAIN=name, HOME=str(home), AUDIO_PCI=audio, DISK=disk)
+share = home / '.local/share'
+base = share / launcher
+panel = share / 'vm-panel'
+units = home / '.config/systemd/user'
+files = {base / 'domain.xml': xml}
+for source, target in [('host/bin', home / '.local/bin'), ('host/systemd', units),
+                       ('host/applications', share / 'applications'), ('workflow', base),
+                       ('panel', panel), ('skills', home / '.config/opencode/skills')]:
+    folder = root / source
+    for f in folder.rglob('*'):
+        if not f.is_file() or f.is_symlink() or '__pycache__' in f.parts:
+            continue
+        if source == 'panel' and f.suffix not in ('.py', '.qml'):
+            continue
+        rel = f.relative_to(folder)
+        dest = target / rel.with_name(rel.name.replace('vm-launch', launcher))
+        text = re.sub(r'@([A-Z_]+)@', lambda m: values[m[1]], f.read_text())
+        if text.startswith(('#!/usr/bin/python3', '#!/usr/bin/env python3')) or f.suffix == '.py':
+            compile(text, f.name, 'exec')
+        files[dest] = text
+
+profiles = panel / 'profiles.json'
+rows = json.loads(profiles.read_text()) if profiles.exists() else {}
+rows.setdefault(uid, {'label': name})['ssh'] = settings['ssh_alias']
+files[profiles] = json.dumps(rows, indent=2) + '\n'
+if check:
+    print('Configuration and templates validated. No files installed.')
+    raise SystemExit
+for dest, text in files.items():
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    require(not dest.is_symlink() and not dest.resolve().is_relative_to(root),
+            'Refusing to write to a symlink or the repository.')
+    dest.write_text(text)
+    dest.chmod(0o700 if text.startswith('#!') else 0o600)
+ctl = ['systemctl', '--user']
+subprocess.run(ctl + ['daemon-reload'], check=True)
+subprocess.run(ctl + ['enable', '--now', launcher+'-ssh.socket', launcher+'-screen.timer',
+                      'vm-panel.service'], check=True)
+subprocess.run(ctl + ['restart', 'vm-panel.service'], check=True)

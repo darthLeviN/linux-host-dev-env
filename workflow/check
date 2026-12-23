@@ -1,0 +1,21 @@
+#!/bin/bash
+set -eo pipefail
+echo 'Host:'
+lspci -nnk | grep -A3 -i NVIDIA
+echo 'Host mode:'
+kscreen-doctor -j | jq -r '.outputs[] | select(.priority==1) | .currentModeId as $id | .modes[] | select(.id==$id) | .name'
+echo 'Guest:'
+ssh -oBatchMode=yes -oConnectTimeout=5 @SSH_ALIAS@ 'bash -s' <<'EOF'
+hostname
+uname -r
+lspci -nnk | grep -A3 -i NVIDIA
+nvidia-smi -L
+systemctl --user show-environment | grep -E '(__NV|__GLX|DISPLAY)'
+session() { systemd-run --user -q --wait --pipe "$@"; }
+session glxinfo -B | grep -E 'vendor string|renderer string'
+session vulkaninfo --summary 2>&1 | grep -E 'deviceName|driverName|ERROR'
+session kscreen-doctor -o | grep -E 'Geometry|Output:'
+systemctl --user is-active sunshine
+journalctl --user -b -u app-dev.lizardbyte.app.Sunshine.service -o cat | grep 'Found .*encoder:' | tail -4
+EOF
+timeout 12 "$HOME/.local/bin/moonlight-gpu" list @GUEST_IP@

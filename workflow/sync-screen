@@ -1,0 +1,31 @@
+#!/usr/bin/python3
+import json, os, subprocess as sp, sys
+runtime=f'/run/user/{os.getuid()}'
+os.environ.update(XDG_RUNTIME_DIR=runtime,DBUS_SESSION_BUS_ADDRESS='unix:path='+runtime+'/bus',QT_QPA_PLATFORM='wayland')
+if 'WAYLAND_DISPLAY' not in os.environ:
+    from pathlib import Path
+    sockets=[p.name for p in Path(runtime).glob('wayland-*') if p.is_socket()]
+    if len(sockets)!=1:sys.exit('Set WAYLAND_DISPLAY to the guest session socket')
+    os.environ['WAYLAND_DISPLAY']=sockets[0]
+w,h=map(int,sys.argv[1:3])
+scale=float(sys.argv[3]) if len(sys.argv)>3 else None
+hz=int(sys.argv[4]) if len(sys.argv)>4 else 60
+if not 1<=hz<=500:
+    sys.exit('Invalid display refresh rate')
+for attempt in range(2):
+    outputs=json.loads(sp.check_output(['kscreen-doctor','-j']))['outputs']
+    o=next(x for x in outputs if x['enabled'] and x['connected'])
+    prefix=f"output.{o['id']}."
+    mode=min((m for m in o['modes'] if m['size']==dict(width=w,height=h) and abs(m['refreshRate']-hz)<0.6),key=lambda m:abs(m['refreshRate']-hz),default=None)
+    if mode:
+        changes=[]
+        if mode['id']!=o['currentModeId']:
+            changes.append(prefix+'mode.'+mode['id'])
+        if scale and abs(o['scale']-scale)>0.01:
+            changes.append(prefix+'scale.'+str(scale))
+        if changes:
+            sp.run(['kscreen-doctor',*changes],check=True)
+        break
+    if attempt:
+        sys.exit('Guest display rejected mode')
+    sp.run(['kscreen-doctor',prefix+f'addCustomMode.{w}.{h}.{hz*1000}.reduced'],check=True)

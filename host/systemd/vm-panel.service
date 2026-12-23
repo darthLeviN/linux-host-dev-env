@@ -1,0 +1,16 @@
+[Unit]
+Description=Right-edge VM controls and live hardware usage
+PartOf=graphical-session.target
+After=plasma-kwin_wayland.service
+
+[Service]
+Environment=QT_QPA_PLATFORM=wayland
+Environment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell
+ExecStart=/usr/bin/python3 %h/.local/share/vm-panel/panel.py
+Restart=on-failure
+RestartSec=4
+TimeoutStopSec=4
+KillMode=process
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,22 @@
+#!/bin/sh
+# Always use the distribution Python: libvirt bindings are system packages.
+set -eu
+cd "$(dirname "$0")"
+if [ "$(id -u)" = 0 ]; then
+    echo "Open a terminal in your desktop account and run ./setup-gpu without sudo."
+    exit 2
+fi
+if ! /usr/bin/python3 -c 'import libvirt, libvirt_qemu' 2>/dev/null || ! command -v fuser >/dev/null; then
+    echo "The setup tool needs Python's libvirt bindings and the psmisc package."
+    if [ "$#" != 0 ] || ! command -v apt-get >/dev/null || ! [ -t 0 ]; then
+        echo "On Ubuntu, run sudo apt install python3-libvirt psmisc and try again."
+        exit 2
+    fi
+    printf 'Install those two host packages now? [y/N] '
+    read -r answer
+    case "$answer" in
+        y|Y|yes) sudo apt-get install python3-libvirt psmisc || exit 2 ;;
+        *) exit 2 ;;
+    esac
+fi
+exec /usr/bin/python3 -B gpu_setup.py "$@"

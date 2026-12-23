@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=VM Panel
+Comment=Monitor host and VM hardware usage, manage virtual machines and connect to Kubuntu
+Exec=@HOME@/.local/bin/vm-panel
+Icon=virt-manager
+Terminal=false
+Type=Application
+Categories=System;Emulator;
+Keywords=KVM;Kubuntu;Moonlight;libvirt;GPU;Virtual Machines;

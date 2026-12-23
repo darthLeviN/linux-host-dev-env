@@ -1,0 +1,5 @@
+[Socket]
+ListenStream=@BIND_IP@:@BIND_PORT@
+
+[Install]
+WantedBy=sockets.target

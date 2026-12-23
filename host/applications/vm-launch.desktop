@@ -1,0 +1,15 @@
+[Desktop Entry]
+Name=@DOMAIN@
+Type=Application
+Icon=virt-manager
+Exec=@HOME@/.local/bin/@LAUNCHER@ launch
+Categories=System;Emulator;
+Actions=Stop;Console;
+
+[Desktop Action Stop]
+Name=Shut down @DOMAIN@
+Exec=@HOME@/.local/bin/@LAUNCHER@ stop
+
+[Desktop Action Console]
+Name=Open VM console
+Exec=virt-manager --connect qemu:///system --show-domain-console @DOMAIN@

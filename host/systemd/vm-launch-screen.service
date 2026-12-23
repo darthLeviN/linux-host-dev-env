@@ -1,0 +1,6 @@
+[Service]
+Type=oneshot
+TimeoutStartSec=30
+ExecStart=%h/.local/bin/@LAUNCHER@ sync
+ExecStartPost=/bin/sh -c 'if [ "$(virsh -c qemu:///system domstate @DOMAIN@)" = running ]; then exec /usr/bin/python3 %h/.local/share/@LAUNCHER@/verify --once; fi'
+Environment=LC_ALL=C.UTF-8

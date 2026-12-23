@@ -1,0 +1,11 @@
+{
+  "launcher": "vm-launch",
+  "ssh_alias": "workstation",
+  "guest_user": "example",
+  "guest_ip": "192.0.2.10",
+  "bind_ip": "127.0.0.1",
+  "bind_port": 2200,
+  "storage_uuid": "REPLACE_WITH_FILESYSTEM_UUID",
+  "gpu_pci": "REPLACE_WITH_FULL_PCI_ADDRESS",
+  "gpu_id": "REPLACE_WITH_DEVICE_ID"
+}
