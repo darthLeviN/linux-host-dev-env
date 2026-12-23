@@ -100,5 +100,5 @@ for dest, text in files.items():
 ctl = ['systemctl', '--user']
 subprocess.run(ctl + ['daemon-reload'], check=True)
 subprocess.run(ctl + ['enable', '--now', launcher+'-ssh.socket', launcher+'-screen.timer',
-                      'vm-panel.service'], check=True)
+                      'vm-panel.service', 'vm-panel-sleep.service'], check=True)
 subprocess.run(ctl + ['restart', 'vm-panel.service'], check=True)

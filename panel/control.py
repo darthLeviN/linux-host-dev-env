@@ -180,7 +180,9 @@ def enrich(row, alias):
                         row[key]=float(value)
         except ValueError:
             continue
-    if 'load' not in row:
+    if 'GPU requires reset' in text:
+        row['reason']='NVIDIA reports a GPU reset is required.'
+    elif 'load' not in row:
         row['reason']='No NVIDIA readings from the guest.'
 
 def snapshot(selected, expanded):

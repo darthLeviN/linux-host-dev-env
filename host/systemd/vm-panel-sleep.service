@@ -1,0 +1,11 @@
+[Unit]
+Description=Coordinate guest and laptop sleep while a passthrough VM is running
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/share/vm-panel/sleep_guard.py
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

@@ -6,7 +6,7 @@ If the VM does not have the GPU yet, follow [the guided passthrough setup](passt
 
 ## 1. Check your tools
 
-- **Host:** Plasma Wayland, LayerShellQt, PyQt6 Quick/QML and QtTest, Python libvirt, psutil, Pillow, QEMU/KVM, virt-manager, OpenSSH, `jq`, `kscreen-doctor`, `lspci`, `fuser`, Konsole and KDialog.
+- **Host:** Plasma Wayland, LayerShellQt, PyQt6 Quick/QML and QtTest, Python libvirt, psutil, Pillow, `python3-dbus`, `python3-gi`, QEMU/KVM, virt-manager, OpenSSH, `jq`, `kscreen-doctor`, `lspci`, `fuser`, Konsole and KDialog.
 - **Guest:** Plasma Wayland, a working NVIDIA driver, OpenSSH, QEMU guest agent and Sunshine.
 - **Streaming:** A paired Moonlight AppImage on the host. Use the Desktop application in Sunshine.
 
@@ -68,3 +68,11 @@ For optional single-key SSH access, test your dedicated key first. Keep console 
 ## 5. Check the result
 
 Run `<launcher> status`, then `<launcher> start` if the guest is off. Use `<launcher> launch` to connect. Run `python3 ~/.local/share/<launcher>/verify` to check the display mode, guest picture and graphics stack. Confirm moving windows and the cursor in Moonlight separately.
+
+## Laptop sleep
+
+While your desktop session is active, `vm-panel-sleep.service` asks logind to inhibit automatic idle actions when the configured VM runs. KDE can also keep the screen lit. Explicit sleep still follows the host’s power settings and any independent inhibitors. Check `systemd-inhibit --list` for `idle` in block mode and `sleep` in delay mode.
+
+For passthrough, the service uses QEMU Guest Agent to request guest suspend-to-RAM before host sleep. The guest needs ACPI S3, a working guest agent and the NVIDIA suspend/resume hooks. It waits up to 25 seconds, subject to logind’s deadline. Host sleep can proceed even if the guest does not respond. On resume it requests wakeup only for the same guest instance.
+
+GPU recovery depends on hardware and firmware. Save your work before testing a sleep cycle. Check `journalctl --user -u vm-panel-sleep.service` and the guest’s `nvidia-smi` afterward. The service never resets a GPU or powers off a guest.

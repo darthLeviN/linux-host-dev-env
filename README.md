@@ -45,6 +45,10 @@ To leave Moonlight without shutting down the VM, press **Ctrl + Alt + Shift + Q*
 
 The panel and launcher use a shared lock to allow one passthrough VM at a time. Direct libvirt commands and Virtual Machine Manager bypass that lock.
 
+## Laptop sleep
+
+The primary VM keeps the desktop busy while it runs. You can still request Sleep or close the lid according to your KDE settings. For GPU passthrough, the panel asks the guest to suspend first and wakes it when the laptop resumes. [Check the requirements and limitations](docs/setup.md#laptop-sleep) before relying on this with unsaved work.
+
 ## Why do the memory readings differ?
 
 **Host** shows how much memory each VM holds on your computer. **Virtual machines** shows how much memory the guest OS is using internally. A guest can have plenty of free RAM while the host has very little left.
