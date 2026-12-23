@@ -4,6 +4,13 @@ Start a virtual machine, open its desktop and see how much of your computer itâ€
 
 The panel discovers machines from libvirt. You can also set up one Kubuntu guest with NVIDIA passthrough, Moonlight streaming and SSH access.
 
+<p align="center">
+  <a href="docs/images/host.png"><img src="docs/images/host.png" width="320" alt="Host tab showing CPU and memory split between desktop apps and a VM, plus temperatures, disks and network activity"></a>
+  &nbsp;
+  <a href="docs/images/virtual-machines.png"><img src="docs/images/virtual-machines.png" width="320" alt="Virtual machines tab showing Moonlight and shutdown controls, an NVIDIA GPU load graph and guest resource usage"></a>
+</p>
+<p align="center"><em>Host and Virtual machines tabs with sample data. Select an image to view it at full size.</em></p>
+
 ## Want to give a VM your NVIDIA GPU?
 
 You need **two graphics adapters**: one to keep your desktop visible and a spare NVIDIA card for the VM. You also need CPU virtualization and IOMMU enabled in firmware, plus an existing Q35/UEFI Linux VM.
