@@ -1,0 +1,40 @@
+#!/bin/bash
+# Run inside the guest as root, with the desktop login as the argument.
+set -euo pipefail
+[[ $(systemd-detect-virt) == kvm && $1 =~ ^[a-z_][a-z0-9_-]*$ ]]
+id "$1" >/dev/null
+install -d /usr/local/libexec
+cat >/usr/local/libexec/vm-stream-sleep <<'SCRIPT'
+#!/bin/bash
+set -eu
+ctl=(systemctl --user --machine="$1@.host")
+marker=/run/vm-stream-resume
+case "$2" in
+    prepare)
+        systemctl is-active --quiet "user@$(id -u "$1").service" || exit 0
+        state=$("${ctl[@]}" show sunshine -p ActiveState --value)
+        case "$state" in inactive|failed) exit 0;; esac
+        touch "$marker"
+        timeout 7 "${ctl[@]}" stop sunshine
+        test "$("${ctl[@]}" show sunshine -p ActiveState --value)" = inactive
+        ;;
+    resume)
+        test -e "$marker" || exit 0
+        "${ctl[@]}" start --no-block sunshine
+        rm -f "$marker"
+        ;;
+esac
+SCRIPT
+chmod 755 /usr/local/libexec/vm-stream-sleep
+for mode in suspend hibernate resume; do
+    dir=/etc/systemd/system/nvidia-$mode.service.d
+    install -d "$dir"
+    action=ExecStartPre phase=prepare
+    if [[ $mode == resume ]]; then action=ExecStartPost phase=resume; fi
+    printf '[Service]\n%s=/usr/local/libexec/vm-stream-sleep %s %s\n' "$action" "$1" "$phase" >"$dir/80-stream.conf"
+done
+dir=/etc/systemd/user/app-dev.lizardbyte.app.Sunshine.service.d
+install -d "$dir"
+printf '[Unit]\nPartOf=graphical-session.target\nAfter=plasma-kwin_wayland.service\n' >"$dir/80-stream.conf"
+systemctl daemon-reload
+systemctl --user --machine="$1@.host" daemon-reload
