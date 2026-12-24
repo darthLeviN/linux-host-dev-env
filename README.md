@@ -47,7 +47,7 @@ The panel and launcher use a shared lock to allow one passthrough VM at a time. 
 
 ## Laptop sleep
 
-The primary VM keeps the desktop busy while it runs. You can still request Sleep or close the lid according to your KDE settings. For GPU passthrough, the panel asks the guest to suspend first and wakes it when the laptop resumes. [Check the requirements and limitations](docs/setup.md#laptop-sleep) before relying on this with unsaved work.
+The primary VM keeps the desktop busy while it runs. You can still request Sleep or close the lid according to your KDE settings. For GPU passthrough, the panel asks the guest to suspend first. It stays suspended when the laptop resumes. Select **Virtual machines → Wake** to resume it. [Check the requirements and limitations](docs/setup.md#laptop-sleep) before relying on this with unsaved work.
 
 ## Why do the memory readings differ?
 

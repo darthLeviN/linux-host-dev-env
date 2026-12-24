@@ -1,7 +1,6 @@
 """Keep automatic idle policy separate from deliberate host suspend."""
 import os
 import time
-from pathlib import Path
 
 import dbus
 from dbus.mainloop.glib import DBusGMainLoop
@@ -11,14 +10,12 @@ from control import KUBUNTU, URI, passthrough, agent_exec
 
 
 class Coordinator:
-    def __init__(self, manager, connection, pending, budget):
+    def __init__(self, manager, connection, budget):
         self.manager = manager
         self.conn = connection
-        self.pending = pending
         self.budget = budget
         self.idle = self.delay = None
         self.preparing = False
-        self.wake_until = time.monotonic()+30 if pending.exists() else 0
 
     def guest(self):
         try:
@@ -41,8 +38,6 @@ class Coordinator:
         if self.preparing:
             return True
         vm = self.guest()
-        if self.pending.exists():
-            self.wake(vm)
         running = vm is not None and vm.state()[0] == lv.VIR_DOMAIN_RUNNING
         if running and self.idle is None:
             self.idle = self.inhibit('idle', 'Virtual machine running', 'block')
@@ -54,20 +49,10 @@ class Coordinator:
             self.release('delay')
         return True
 
-    def wake(self, vm):
-        # Never wake a VM the user suspended separately, or a replacement VM.
-        if vm is not None and vm.isActive() and self.pending.read_text() == str(vm.ID()):
-            if vm.state()[0] == lv.VIR_DOMAIN_PMSUSPENDED:
-                vm.pMWakeup(0)
-                print('Sent guest wakeup', flush=True)
-            elif time.monotonic() < self.wake_until:
-                return
-        self.pending.unlink(missing_ok=True)
-
     def prepare(self, sleeping):
         if not sleeping:
+            # Host resume only refreshes inhibitors. Wake is a manual panel action.
             self.preparing = False
-            self.wake_until = time.monotonic()+30
             self.tick()
             return
         if self.preparing:
@@ -83,7 +68,6 @@ class Coordinator:
             if code or not temp.strip().isdigit():
                 print('GPU health check failed; skipping unsafe guest suspend', flush=True)
                 return
-            self.pending.write_text(str(vm.ID()))
             # Avoid guest-suspend-ram's raw sysfs fallback on systemd failure.
             code,_ = agent_exec(vm,'/usr/bin/systemctl',['--no-block','suspend'],4)
             if code:
@@ -106,8 +90,7 @@ def main():
     manager = dbus.Interface(login, name)
     props = dbus.Interface(login, 'org.freedesktop.DBus.Properties')
     budget = min(25, max(0, int(props.Get(name,'InhibitDelayMaxUSec'))/1e6 - 1))
-    pending = Path(os.environ['XDG_RUNTIME_DIR'])/'vm-panel-resume'
-    guard = Coordinator(manager, lv.open(URI), pending, budget)
+    guard = Coordinator(manager, lv.open(URI), budget)
     loop = GLib.MainLoop()
 
     def tick():

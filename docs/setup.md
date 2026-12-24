@@ -73,7 +73,9 @@ Run `<launcher> status`, then `<launcher> start` if the guest is off. Use `<laun
 
 While your desktop session is active, `vm-panel-sleep.service` asks logind to inhibit automatic idle actions when the configured VM runs. KDE can also keep the screen lit. Explicit sleep still follows the host’s power settings and any independent inhibitors. Check `systemd-inhibit --list` for `idle` in block mode and `sleep` in delay mode.
 
-For passthrough, the service uses QEMU Guest Agent to request guest suspend-to-RAM before host sleep. The guest needs ACPI S3, a working guest agent and the NVIDIA suspend/resume hooks. It waits up to 25 seconds, subject to logind’s deadline. Host sleep can proceed even if the guest does not respond. On resume it requests wakeup only for the same guest instance.
+For passthrough, the service uses QEMU Guest Agent to request guest suspend-to-RAM before host sleep. The guest needs ACPI S3, a working guest agent and the NVIDIA suspend/resume hooks. It waits up to 25 seconds, subject to logind’s deadline. Host sleep can proceed even if the guest does not respond.
+
+After laptop resume, the guest stays **Suspended** until you select **Virtual machines → Wake**. Restarting the coordinator also leaves it suspended. Suspend-to-RAM retains the guest’s RAM and GPU assignment. Use the panel’s **Sleep** button before laptop sleep if you want to release those resources.
 
 GPU recovery depends on hardware and firmware. Save your work before testing a sleep cycle. Check `journalctl --user -u vm-panel-sleep.service` and the guest’s `nvidia-smi` afterward. The service never resets a GPU or powers off a guest.
 
