@@ -81,6 +81,8 @@ For a stricter host check, review `host/install-suspend-check` and run `sudo bas
 
 ### Sleep and release the GPU
 
+Use a guest kernel with Virtio GPU freeze and restore support (Linux 7.3 or a backport) and matching NVIDIA modules. Without those callbacks, applications can survive hibernation while the display stops responding. Check for `virtgpu_restore` in the guest’s `/proc/kallsyms`. The setup script uses ACPI platform hibernation, sets the swap file offset before the initramfs attempts to load the image, and sets `pm_async=0` inside the VM to serialize device power transitions after a Virtio GPU control queue timeout.
+
 For Sunshine on Plasma, run `sudo bash setup-stream-sleep "$USER"` in the guest from the desktop account. This stops Sunshine before NVIDIA saves GPU state and starts it again after NVIDIA resumes if it was active. Reconnect Moonlight after waking. The user unit also stops before KWin during session shutdown.
 
 For the primary Kubuntu VM, run `bash setup-vm-sleep` as root **inside the guest** after reviewing the script from `workflow/`. It targets initramfs-tools with a single active ext4 `/swapfile`, a matching current boot kernel and NVIDIA sleep services. It rebuilds the current initramfs and requires NVIDIA preparation to succeed before guest suspend or hibernation. Reconfigure after replacing swap. Hibernation writes sensitive memory contents to guest storage; protect the VM disk accordingly.

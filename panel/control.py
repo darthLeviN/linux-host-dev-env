@@ -149,6 +149,9 @@ def agent_probe():
 CHECK_SLEEP=r'''set -eu
 export LC_ALL=C
 fail() { echo "$1"; exit 1; }
+if test -d /sys/module/virtio_gpu; then
+  grep -Eq ' virtgpu_restore([.[:space:]]|$)' /proc/kallsyms || fail "The guest needs Virtio GPU resume support (Linux 7.3 or a backport)."
+fi
 temp=$(timeout 5 nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits) || fail "GPU unavailable. Sleep cancelled."
 case "$temp" in
   *"requires reset"*) fail "RTX needs recovery. Save work and shut down cleanly before using Sleep.";;
@@ -160,6 +163,7 @@ offset=$(filefrag -v /swapfile | awk '$1=="0:" {split($4,a,".");print a[1];exit}
 test "$(swapon --noheadings --show=NAME)" = /swapfile &&
 grep -Fxq "RESUME=UUID=$uuid" /etc/vm-panel-resume.conf &&
 grep -Fxq "resume_offset=$offset" /etc/vm-panel-resume.conf || fail "Check guest resume settings before Sleep."
+test "$(cat /sys/power/resume_offset)" = "$offset" || fail "Guest resume offset does not match the swap file."
 test "$(awk '/^SwapFree:/{print $2}' /proc/meminfo)" -gt $(( $(cat /sys/power/image_size)/1024 + 524288 )) || fail "Free more guest swap before Sleep."
 test "$(df -B1 --output=avail /var | tail -1)" -gt $(( $(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)*1100000 )) || fail "Insufficient guest disk space for GPU memory."
 systemctl is-enabled --quiet nvidia-hibernate.service

@@ -64,4 +64,22 @@ m.update.emit(json.dumps(rows))
 QTest.qWait(75)
 click(100,237)
 assert m.calls[-1]==('start','two'),m.calls
-print('Passed: collapse, reopen, cancel, shutdown, sleep, selection, lockout, start.')
+rows[0]['state']='Sleeping'
+rows[1].update(active=True,state='Running')
+w.setProperty('selected','one')
+m.update.emit(json.dumps(rows))
+QTest.qWait(75)
+assert w.property('locked')
+click(100,237)
+assert m.calls[-1]==('start','two')
+rows[1].update(active=False,state='Off')
+m.update.emit(json.dumps(rows))
+QTest.qWait(75)
+click(100,237)
+assert m.calls[-1]==('start','one'),m.calls
+rows[0].update(active=True,state='Suspended')
+m.update.emit(json.dumps(rows))
+QTest.qWait(75)
+click(100,237)
+assert m.calls[-1]==('wake','one'),m.calls
+print('Passed: collapse, reopen, cancel, shutdown, sleep, selection, lockout, start, hibernation and RAM wake.')

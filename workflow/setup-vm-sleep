@@ -20,15 +20,30 @@ test "$(blkid -p -O "$((offset*4096))" -s TYPE -o value "/dev/disk/by-uuid/$uuid
 printf 'RESUME=UUID=%s\nresume_offset=%s\n' "$uuid" "$offset" >"$DESTDIR/conf/conf.d/zz-vm-resume"
 HOOK
 chmod 755 /etc/initramfs-tools/hooks/vm-resume
+install -d /etc/initramfs-tools/scripts/init-premount
+cat >/etc/initramfs-tools/scripts/init-premount/vm-offset <<'OFFSET'
+#!/bin/sh
+[ "${1:-}" != prereqs ] || exit 0
+[ -z "${noresume:-}" ] || exit 0
+[ -n "${resume_offset:-}" ] || exit 0
+echo "$resume_offset" >/sys/power/resume_offset
+OFFSET
+chmod 755 /etc/initramfs-tools/scripts/init-premount/vm-offset
 update-initramfs -u -k "$(uname -r)"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 unmkinitramfs /boot/initrd.img-"$(uname -r)" "$tmp"
 conf=$(find "$tmp" -path '*/conf/conf.d/zz-vm-resume' -print -quit)
 test -s "$conf"
+test -n "$(find "$tmp" -path '*/scripts/init-premount/vm-offset' -print -quit)"
 install -m644 "$conf" /etc/vm-panel-resume.conf
+sed -n 's/^resume_offset=//p' "$conf" >/sys/power/resume_offset
 install -d /etc/systemd/sleep.conf.d
-printf '[Sleep]\nHibernateMode=shutdown\n' >/etc/systemd/sleep.conf.d/80-vm-panel.conf
+printf '[Sleep]\nHibernateMode=platform\n' >/etc/systemd/sleep.conf.d/80-vm-panel.conf
+install -d /etc/tmpfiles.d
+printf 'w /sys/power/pm_async - - - - 0\n' >/etc/tmpfiles.d/vm-panel-sleep.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/vm-panel-sleep.conf
+grep -qx 0 /sys/power/pm_async
 for mode in suspend hibernate; do
     dir=/etc/systemd/system/systemd-$mode.service.d
     install -d "$dir"
